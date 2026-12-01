@@ -7,19 +7,31 @@ on:
             - "packages/**/*.circom"
             - "packages/**/*.json"
             - "packages/**/*.ts"
+            - "package.json"
+            - "yarn.lock"
+            - ".github/workflows/**"
     pull_request:
         paths:
             - "packages/**/*.circom"
             - "packages/**/*.json"
             - "packages/**/*.ts"
+            - "package.json"
+            - "yarn.lock"
+            - ".github/workflows/**"
 
 concurrency:
     group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
     cancel-in-progress: true
 
+permissions:
+    contents: read
+
 jobs:
     style:
         runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            security-events: write
 
         steps:
             - uses: actions/checkout@v4
