@@ -1,0 +1,7 @@
+# gitleaks ignore list: fingerprints (commit:file:rule:line) of findings the secret scan skips.
+# Every entry was reviewed on 2026-12-02: false positives and test fixtures only; real secrets are never listed here.
+# A new finding is not covered by this file; triage it before adding a line.
+
+# false positive: vendored Yarn release bundle (.yarn/releases/yarn-4.2.1.cjs)
+bf14a84c1a81f33dd6ed751275f37a067f35b3c6:.yarn/releases/yarn-4.2.1.cjs:aws-access-token:149
+bf14a84c1a81f33dd6ed751275f37a067f35b3c6:.yarn/releases/yarn-4.2.1.cjs:generic-api-key:567
