@@ -1,3 +1,4 @@
+import assert from "assert"
 import { WitnessTester } from "circomkit"
 import { circomkit } from "./common"
 
@@ -42,6 +43,16 @@ describe("float", () => {
             })
 
             await circuit.expectPass(INPUT, OUTPUT)
+        })
+
+        it("Should refuse to compile with a bit size that allows aliasing (n >= 254)", async () => {
+            await assert.rejects(
+                circomkit.WitnessTester("MSB_254", {
+                    file: "float",
+                    template: "MSB",
+                    params: [254]
+                })
+            )
         })
     })
 
@@ -200,6 +211,14 @@ describe("float", () => {
         it("Should correctly convert to float", async () => {
             await circuit.expectPass(INPUT, OUTPUT)
         })
+
+        it("Should accept the largest allowed input (10^(75 - W))", async () => {
+            await circuit.expectPass({ in: 10n ** 73n }, { out: 10n ** 75n })
+        })
+
+        it("Should throw when the input is larger than 10^(75 - W)", async () => {
+            await circuit.expectFail({ in: 10n ** 73n + 1n })
+        })
     })
 
     describe("DivisionFromFloat", () => {
@@ -297,6 +316,26 @@ describe("float", () => {
             })
 
             await circuit.expectPass(INPUT, OUTPUT)
+        })
+
+        describe("numerator bound (a <= 10^(75 - W))", () => {
+            // With W = 74 the bound is 10, and n = 250 is wide enough for a * 10^W,
+            // so only the bound check can reject a = 11.
+            before(async () => {
+                circuit = await circomkit.WitnessTester("DivisionFromFloat_74_250", {
+                    file: "float",
+                    template: "DivisionFromFloat",
+                    params: [74, 250]
+                })
+            })
+
+            it("Should accept a numerator equal to the bound", async () => {
+                await circuit.expectPass({ a: 10, b: 1 }, { c: 10n ** 75n })
+            })
+
+            it("Should throw when the numerator is larger than the bound", async () => {
+                await circuit.expectFail({ a: 11, b: 1 })
+            })
         })
     })
 

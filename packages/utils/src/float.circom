@@ -8,7 +8,12 @@ include "mux1.circom";
 template MSB(n) {
     signal input in;
     signal output out;
-   
+
+    // Num2Bits(n) only has a unique decomposition when 2^n is smaller than the
+    // BN254 scalar field prime (n <= 253). Reject larger sizes at compile time
+    // to rule out aliasing.
+    assert(n <= 253);
+
     // Ensure the input is less than 2^254 within the finite field for BN254.
     assert(in < (2 ** 254));
 
@@ -52,22 +57,18 @@ template IntegerDivision(n) {
     // Quotient.
     signal output c;
 
-    // Ensure inputs are within the valid range.
-    var lta;
-    var ltb;
-
-    lta = LessThan(252)([a, 2**n]);
-    ltb = LessThan(252)([b, 2**n]);
-
-    assert(lta == 1);
-    assert(ltb == 1);
+    // Constrain Dividend and Divisor to n bits.
+    component range_check[2];
+    for (var i = 0; i < 2; i++){ range_check[i] = Num2Bits(n);}
+    range_check[0].in <== a;
+    range_check[1].in <== b;
 
     // Ensure the divisor 'b' is not zero.
     var isz;
 
     isz = IsZero()(b);
 
-    assert(isz == 0);
+    isz === 0;
 
     // Prepare variables for division.
     var dividend = a;
@@ -116,11 +117,10 @@ template ToFloat(W) {
     signal output out;
 
     // Ensure the input multiplied by 10^W is less than 10^75 to prevent overflow.
-    var lt;
-
-    lt = LessEqThan(252)([in, 10 ** (75 - W)]);
-
-    assert(lt == 1);
+    component lt = LessEqThan(252);
+    lt.in[0] <== in;
+    lt.in[1] <== 10 ** (75 - W);
+    lt.out === 1;
 
     // Convert the integer to floating-point by multiplying with 10^W.
     out <== in * (10**W);
@@ -141,11 +141,10 @@ template DivisionFromFloat(W, n) {
     signal output c;
 
     // Ensure the numerator 'a' is within the range of valid floating-point numbers.
-    var lt;
-
-    lt = LessEqThan(252)([a, 10 ** (75 - W)]);
-
-    assert(lt == 1);
+    component lt = LessEqThan(252);
+    lt.in[0] <== a;
+    lt.in[1] <== 10 ** (75 - W);
+    lt.out === 1;
 
     // Use IntegerDivision for division operation.
     c <== IntegerDivision(n)(a * (10 ** W), b);
@@ -181,14 +180,10 @@ template MultiplicationFromFloat(W, n) {
     signal output c;
 
     // Ensure both inputs 'a' and 'b' are within a valid range for multiplication.
-    var lta;
-    var ltb;
-
-    lta = LessEqThan(252)([a, 2 ** 126]);
-    ltb = LessEqThan(252)([b, 2 ** 126]);
-
-    assert(lta == 1);
-    assert(ltb == 1);
+    component range_check[2];
+    for (var i = 0; i < 2; i++){ range_check[i] = Num2Bits(126);}
+    range_check[0].in <== a;
+    range_check[1].in <== b;
 
     // Perform integer division after multiplication to adjust the result back to W decimal digits.
     c <== IntegerDivision(n)(a * b, 10 ** W);
