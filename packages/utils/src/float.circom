@@ -8,7 +8,12 @@ include "mux1.circom";
 template MSB(n) {
     signal input in;
     signal output out;
-   
+
+    // Num2Bits(n) only has a unique decomposition when 2^n is smaller than the
+    // BN254 scalar field prime (n <= 253). Reject larger sizes at compile time
+    // to rule out aliasing.
+    assert(n <= 253);
+
     // Ensure the input is less than 2^254 within the finite field for BN254.
     assert(in < (2 ** 254));
 
@@ -112,11 +117,10 @@ template ToFloat(W) {
     signal output out;
 
     // Ensure the input multiplied by 10^W is less than 10^75 to prevent overflow.
-    var lt;
-
-    lt = LessEqThan(252)([in, 10 ** (75 - W)]);
-
-    lt === 1;
+    component lt = LessEqThan(252);
+    lt.in[0] <== in;
+    lt.in[1] <== 10 ** (75 - W);
+    lt.out === 1;
 
     // Convert the integer to floating-point by multiplying with 10^W.
     out <== in * (10**W);
@@ -137,11 +141,10 @@ template DivisionFromFloat(W, n) {
     signal output c;
 
     // Ensure the numerator 'a' is within the range of valid floating-point numbers.
-    var lt;
-
-    lt = LessEqThan(252)([a, 10 ** (75 - W)]);
-
-    lt === 1;
+    component lt = LessEqThan(252);
+    lt.in[0] <== a;
+    lt.in[1] <== 10 ** (75 - W);
+    lt.out === 1;
 
     // Use IntegerDivision for division operation.
     c <== IntegerDivision(n)(a * (10 ** W), b);
