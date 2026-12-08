@@ -1,5 +1,8 @@
+import assert from "assert"
 import { WitnessTester } from "circomkit"
 import { circomkit } from "./common"
+
+const BN254_PRIME = 21888242871839275222246405745257275088548364400416034343698204186575808495617n
 
 describe("float", () => {
     describe("MSB", () => {
@@ -42,6 +45,16 @@ describe("float", () => {
             })
 
             await circuit.expectPass(INPUT, OUTPUT)
+        })
+
+        it("Should refuse to compile with a bit size that allows aliasing (n >= 254)", async () => {
+            await assert.rejects(
+                circomkit.WitnessTester("MSB_254", {
+                    file: "float",
+                    template: "MSB",
+                    params: [254]
+                })
+            )
         })
     })
 
@@ -172,6 +185,26 @@ describe("float", () => {
             })
             await circuit.expectPass(INPUT, OUTPUT)
         })
+
+        it("Should refuse to compile when n > 252", async () => {
+            await assert.rejects(
+                circomkit.WitnessTester("IntegerDivision_253", {
+                    file: "float",
+                    template: "IntegerDivision",
+                    params: [253]
+                })
+            )
+        })
+
+        it("Should throw when divisor exceeds n bits [a, 2^n]", async () => {
+            circuit = await circomkit.WitnessTester("IntegerDivision_4", {
+                file: "float",
+                template: "IntegerDivision",
+                params: [4]
+            })
+
+            await circuit.expectFail({ a: 10, b: 16 })
+        })
     })
 
     describe("ToFloat", () => {
@@ -199,6 +232,18 @@ describe("float", () => {
 
         it("Should correctly convert to float", async () => {
             await circuit.expectPass(INPUT, OUTPUT)
+        })
+
+        it("Should accept the largest allowed input (10^(75 - W))", async () => {
+            await circuit.expectPass({ in: 10n ** 73n }, { out: 10n ** 75n })
+        })
+
+        it("Should throw when the input is larger than 10^(75 - W)", async () => {
+            await circuit.expectFail({ in: 10n ** 73n + 1n })
+        })
+
+        it("Should throw on BN254 field wraparound input (p - 1)", async () => {
+            await circuit.expectFail({ in: BN254_PRIME - 1n })
         })
     })
 
@@ -297,6 +342,40 @@ describe("float", () => {
             })
 
             await circuit.expectPass(INPUT, OUTPUT)
+        })
+
+        it("Should throw on BN254 field wraparound numerator where a >= 2^252 and a * 10^W mod p < 2^n", async () => {
+            // (99 * p + 17) / 100 >= 2^252 satisfies (a * 100) mod p == 17 < 2^31 and
+            // would bypass unchecked LessEqThan(252); SafeLessEqThan(252) rejects it in R1CS.
+            const wrapNumerator = (99n * BN254_PRIME + 17n) / 100n
+
+            circuit = await circomkit.WitnessTester("DivisionFromFloat", {
+                file: "float",
+                template: "DivisionFromFloat",
+                params: [2, 31]
+            })
+
+            await circuit.expectFail({ a: wrapNumerator, b: 1 })
+        })
+
+        describe("numerator bound (a <= 10^(75 - W))", () => {
+            // With W = 74 the bound is 10, and n = 250 is wide enough for a * 10^W,
+            // so only the bound check can reject a = 11.
+            before(async () => {
+                circuit = await circomkit.WitnessTester("DivisionFromFloat_74_250", {
+                    file: "float",
+                    template: "DivisionFromFloat",
+                    params: [74, 250]
+                })
+            })
+
+            it("Should accept a numerator equal to the bound", async () => {
+                await circuit.expectPass({ a: 10, b: 1 }, { c: 10n ** 75n })
+            })
+
+            it("Should throw when the numerator is larger than the bound", async () => {
+                await circuit.expectFail({ a: 11, b: 1 })
+            })
         })
     })
 
@@ -524,6 +603,26 @@ describe("float", () => {
             })
 
             await circuit.expectPass(INPUT, OUTPUT)
+        })
+
+        it("Should throw when both inputs wrap around BN254 [p - 1, p - 1]", async () => {
+            circuit = await circomkit.WitnessTester("MultiplicationFromFloat", {
+                file: "float",
+                template: "MultiplicationFromFloat",
+                params: [2, 31]
+            })
+
+            await circuit.expectFail({ a: BN254_PRIME - 1n, b: BN254_PRIME - 1n })
+        })
+
+        it("Should throw when an input exceeds 126 bits [2^126, 1]", async () => {
+            circuit = await circomkit.WitnessTester("MultiplicationFromFloat", {
+                file: "float",
+                template: "MultiplicationFromFloat",
+                params: [2, 31]
+            })
+
+            await circuit.expectFail({ a: 1n << 126n, b: 1 })
         })
     })
 

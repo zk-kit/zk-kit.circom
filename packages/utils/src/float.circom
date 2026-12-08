@@ -2,17 +2,20 @@ pragma circom 2.1.5;
 
 include "bitify.circom";
 include "comparators.circom";
+include "safe-comparators.circom";
 include "mux1.circom";
 
 // Template to determine the most significant bit (MSB) of an input number.
 template MSB(n) {
+    // Num2Bits(n) only has a unique decomposition when 2^n is smaller than the
+    // BN254 scalar field prime (n <= 253). Reject larger sizes at compile time
+    // to prevent 254-bit field aliasing.
+    assert(n > 0 && n <= 253);
+
     signal input in;
     signal output out;
-   
-    // Ensure the input is less than 2^254 within the finite field for BN254.
-    assert(in < (2 ** 254));
 
-    // Convert the number to its bit representation.
+    // Convert the number to its bit representation (enforces 0 <= in < 2^n in R1CS).
     var n2b[n];
     n2b = Num2Bits(n)(in);
 
@@ -45,6 +48,9 @@ template Shift(n) {
 
 // Template for performing integer division.
 template IntegerDivision(n) {
+    // Ensure n does not exceed the 252-bit comparator limit for BN254.
+    assert(n > 0 && n <= 252);
+
     // Dividend.
     signal input a;
     // Divisor.
@@ -52,22 +58,17 @@ template IntegerDivision(n) {
     // Quotient.
     signal output c;
 
-    // Ensure inputs are within the valid range.
-    var lta;
-    var ltb;
+    // Constrain dividend 'a' and divisor 'b' to n bits directly in R1CS (0 <= a, b < 2^n).
+    component rangeCheck[2];
+    for (var i = 0; i < 2; i++) {
+        rangeCheck[i] = Num2Bits(n);
+    }
+    rangeCheck[0].in <== a;
+    rangeCheck[1].in <== b;
 
-    lta = LessThan(252)([a, 2**n]);
-    ltb = LessThan(252)([b, 2**n]);
-
-    assert(lta == 1);
-    assert(ltb == 1);
-
-    // Ensure the divisor 'b' is not zero.
-    var isz;
-
-    isz = IsZero()(b);
-
-    assert(isz == 0);
+    // Constrain divisor 'b' to be non-zero directly in R1CS.
+    signal isz <== IsZero()(b);
+    isz === 0;
 
     // Prepare variables for division.
     var dividend = a;
@@ -115,12 +116,10 @@ template ToFloat(W) {
 
     signal output out;
 
-    // Ensure the input multiplied by 10^W is less than 10^75 to prevent overflow.
-    var lt;
-
-    lt = LessEqThan(252)([in, 10 ** (75 - W)]);
-
-    assert(lt == 1);
+    // Ensure 0 <= in <= 10^(75 - W) in R1CS so in * 10^W cannot overflow
+    // and inputs >= 2^252 cannot wrap around unchecked LessEqThan(252).
+    signal lt <== SafeLessEqThan(252)([in, 10 ** (75 - W)]);
+    lt === 1;
 
     // Convert the integer to floating-point by multiplying with 10^W.
     out <== in * (10**W);
@@ -140,12 +139,10 @@ template DivisionFromFloat(W, n) {
     // Quotient.
     signal output c;
 
-    // Ensure the numerator 'a' is within the range of valid floating-point numbers.
-    var lt;
-
-    lt = LessEqThan(252)([a, 10 ** (75 - W)]);
-
-    assert(lt == 1);
+    // Ensure 0 <= a <= 10^(75 - W) in R1CS so a * 10^W cannot overflow
+    // and inputs >= 2^252 cannot wrap around unchecked LessEqThan(252).
+    signal lt <== SafeLessEqThan(252)([a, 10 ** (75 - W)]);
+    lt === 1;
 
     // Use IntegerDivision for division operation.
     c <== IntegerDivision(n)(a * (10 ** W), b);
@@ -180,15 +177,14 @@ template MultiplicationFromFloat(W, n) {
     // Product.
     signal output c;
 
-    // Ensure both inputs 'a' and 'b' are within a valid range for multiplication.
-    var lta;
-    var ltb;
-
-    lta = LessEqThan(252)([a, 2 ** 126]);
-    ltb = LessEqThan(252)([b, 2 ** 126]);
-
-    assert(lta == 1);
-    assert(ltb == 1);
+    // Constrain both inputs 'a' and 'b' to 126 bits directly in R1CS so
+    // 0 <= a, b < 2^126 and a * b < 2^252 < p without BN254 wraparound.
+    component rangeCheck[2];
+    for (var i = 0; i < 2; i++) {
+        rangeCheck[i] = Num2Bits(126);
+    }
+    rangeCheck[0].in <== a;
+    rangeCheck[1].in <== b;
 
     // Perform integer division after multiplication to adjust the result back to W decimal digits.
     c <== IntegerDivision(n)(a * b, 10 ** W);
